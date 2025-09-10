@@ -1,0 +1,50 @@
+networks:
+  appnet:
+
+volumes:
+  frontend_dist:
+
+services:
+  backend:
+    build: ./backend
+    image: demo/backend:latest
+    environment:
+      - PORT=8080
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - appnet
+
+  frontend-builder:
+    build: ./frontend
+    image: demo/frontend-builder:latest
+    command: sh -c "npm install && npm run build && rm -rf /dist/* && cp -r dist/* /dist/ && tail -f /dev/null"
+    volumes:
+      - frontend_dist:/dist
+    networks:
+      - appnet
+
+  nginx:
+    image: nginx:1.27-alpine
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend-builder:
+        condition: service_started
+    ports:
+      - "8080:80"
+    volumes:
+      - frontend_dist:/usr/share/nginx/html:ro
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost/ >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - appnet
